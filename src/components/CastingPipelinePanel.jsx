@@ -38,6 +38,7 @@ import { approveActorAudition, rejectActorAudition } from '../lib/api/actorAudit
 import { listBankEntries } from '../lib/api/characterBank.js'
 import styles from './CastingPipelinePanel.module.css'
 import CharacterCard from './CastingRoom/CharacterCard.jsx'
+import { mergePortfolioJobs } from './castingPortfolioJobs.js'
 
 const POLL_MS = 20000 // backup interval; SSE triggers immediate ticks
 const ALL_VIEWS = ['front_portrait', 'three_quarter_portrait', 'profile_portrait', 'full_body', 'audition_still', 'cinematic_scene']
@@ -638,7 +639,7 @@ export default function CastingPipelinePanel({ jumpToCharacterId, onJumpConsumed
         promptId: item.result.promptId, promptPackId: item.promptPackId,
         view: item.view, characterId, workflowVersion: selectedWorkflowId, viewType: item.view,
       }))
-      setPortfolioJobs(jobs); setPortfolioJobsStatus(null)
+      setPortfolioJobs((prev) => mergePortfolioJobs(prev, jobs)); setPortfolioJobsStatus(null)
       for (const j of jobs) ingestedRef.current.delete(j.promptId)
       if (jobs.length) saveComfyJobs(jobs.map((j) => ({ ...j, jobType: 'portfolio' }))).catch(() => {})
       if (jobs.length) startPortfolioPoll()
@@ -809,7 +810,7 @@ export default function CastingPipelinePanel({ jumpToCharacterId, onJumpConsumed
         view: item.view, characterId: selectedCharacterId,
         workflowVersion: selectedWorkflowId, viewType: item.view,
       }))
-      setPortfolioJobs(jobs); setPortfolioJobsStatus(null)
+      setPortfolioJobs((prev) => mergePortfolioJobs(prev, jobs)); setPortfolioJobsStatus(null)
       for (const j of jobs) ingestedRef.current.delete(j.promptId)
       if (jobs.length) saveComfyJobs(jobs.map((j) => ({ ...j, jobType: 'portfolio' }))).catch(() => {})
       setSuccess(`Portfolio queued: ${result.summary?.success || 0} views.`)
