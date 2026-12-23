@@ -38,6 +38,7 @@ import { approveActorAudition, rejectActorAudition } from '../lib/api/actorAudit
 import { listBankEntries } from '../lib/api/characterBank.js'
 import styles from './CastingPipelinePanel.module.css'
 import CharacterCard from './CastingRoom/CharacterCard.jsx'
+import { mergeMoreTakesJobs, mergeRestoredMoreTakesState } from './castingMoreTakesJobs.js'
 
 const POLL_MS = 20000 // backup interval; SSE triggers immediate ticks
 const ALL_VIEWS = ['front_portrait', 'three_quarter_portrait', 'profile_portrait', 'full_body', 'audition_still', 'cinematic_scene']
@@ -452,9 +453,10 @@ export default function CastingPipelinePanel({ jumpToCharacterId, onJumpConsumed
   useEffect(() => {
     ;(async () => {
       try {
-        const [auditRes, portfolioRes] = await Promise.all([
+        const [auditRes, portfolioRes, moreTakesRes] = await Promise.all([
           listActiveComfyJobs('audition'),
           listActiveComfyJobs('portfolio'),
+          listActiveComfyJobs('moreTakes'),
         ])
         if (auditRes?.jobs?.length) {
           dbRestoredAuditJobsRef.current = auditRes.jobs
@@ -463,6 +465,11 @@ export default function CastingPipelinePanel({ jumpToCharacterId, onJumpConsumed
         if (portfolioRes?.jobs?.length) {
           setPortfolioJobs(portfolioRes.jobs)
           startPortfolioPoll()
+        }
+        const restoredMoreTakes = (moreTakesRes?.jobs || []).filter((job) => job?.jobType === 'moreTakes')
+        if (restoredMoreTakes.length) {
+          setMoreTakesState((prev) => mergeRestoredMoreTakesState(prev, restoredMoreTakes))
+          startAuditPoll()
         }
       } catch { /* non-critical — polling restoration unavailable */ }
     })()
@@ -576,7 +583,7 @@ export default function CastingPipelinePanel({ jumpToCharacterId, onJumpConsumed
       })
       setAuditionResults(data?.results || [])
       setAuditionRunMeta({ requested: data?.requested, successful: data?.successful, failed: data?.failed })
-      setAuditionImages({}); setAuditionItemActions({}); setMoreTakesState({})
+      setAuditionImages({}); setAuditionItemActions({})
       const initialStatuses = {}
       for (const r of (data?.results || [])) {
         if (!r.ok) continue
@@ -662,7 +669,16 @@ export default function CastingPipelinePanel({ jumpToCharacterId, onJumpConsumed
 
   const handleMoreTakes = async (characterId, selectedViews) => {
     if (!characterId || !selectedViews?.length) return
-    setMoreTakesState((prev) => ({ ...prev, [characterId]: { busy: true, error: null, jobs: [], jobStatuses: {} } }))
+    setMoreTakesState((prev) => ({
+      ...prev,
+      [characterId]: {
+        ...(prev[characterId] || {}),
+        busy: true,
+        error: null,
+        jobs: prev[characterId]?.jobs || [],
+        jobStatuses: prev[characterId]?.jobStatuses || {},
+      },
+    }))
     try {
       const result = await queueMoreTakes({ characterId, views: selectedViews })
       const jobs = (result.queued || [])
@@ -672,10 +688,30 @@ export default function CastingPipelinePanel({ jumpToCharacterId, onJumpConsumed
           view: item.view, viewType: item.view, characterId,
           workflowVersion: item.result.workflowId || item.result.resolvedWorkflowId || '',
         }))
-      setMoreTakesState((prev) => ({ ...prev, [characterId]: { busy: false, error: null, jobs, jobStatuses: {} } }))
-      if (jobs.length) startAuditPoll()
+      setMoreTakesState((prev) => ({
+        ...prev,
+        [characterId]: {
+          busy: false,
+          error: null,
+          jobs: mergeMoreTakesJobs(prev[characterId]?.jobs, jobs),
+          jobStatuses: prev[characterId]?.jobStatuses || {},
+        },
+      }))
+      if (jobs.length) {
+        saveComfyJobs(jobs.map((j) => ({ ...j, jobType: 'moreTakes' }))).catch(() => {})
+        startAuditPoll()
+      }
     } catch (err) {
-      setMoreTakesState((prev) => ({ ...prev, [characterId]: { busy: false, error: err?.message || 'Queue failed', jobs: [], jobStatuses: {} } }))
+      setMoreTakesState((prev) => ({
+        ...prev,
+        [characterId]: {
+          ...(prev[characterId] || {}),
+          busy: false,
+          error: err?.message || 'Queue failed',
+          jobs: prev[characterId]?.jobs || [],
+          jobStatuses: prev[characterId]?.jobStatuses || {},
+        },
+      }))
     }
   }
 
