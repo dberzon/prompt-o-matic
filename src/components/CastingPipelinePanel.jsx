@@ -36,6 +36,14 @@ import { queueCharacterPortfolio, queueMoreTakes } from '../lib/api/portfolio.js
 import { generateAudition } from '../lib/api/audition.js'
 import { approveActorAudition, rejectActorAudition } from '../lib/api/actorAuditions.js'
 import { listBankEntries } from '../lib/api/characterBank.js'
+import {
+  collectUnfinishedAuditionJobs,
+  keepAuditionImages,
+  keepAuditionItemActions,
+  keepInFlightAuditionResults,
+  mergeAuditionStatuses,
+  mergeRestoredAuditJobs,
+} from './castingAuditionJobs.js'
 import styles from './CastingPipelinePanel.module.css'
 import CharacterCard from './CastingRoom/CharacterCard.jsx'
 
@@ -567,23 +575,31 @@ export default function CastingPipelinePanel({ jumpToCharacterId, onJumpConsumed
   const handleGenerateAudition = async () => {
     if (!selectedBankEntryId) { setAuditionError('Select a bank character first'); return }
     setAuditionRunning(true); setAuditionError(null)
-    ingestedRef.current = new Set()
+    const unfinishedBeforeGenerate = collectUnfinishedAuditionJobs(auditionResults, auditionStatuses, ingestedRef.current)
     try {
       const data = await generateAudition({
         bankEntryId: selectedBankEntryId,
         count: auditionCount,
         workflowId: selectedWorkflowId || undefined,
       })
-      setAuditionResults(data?.results || [])
+      const keptResults = keepInFlightAuditionResults(auditionResults, auditionStatuses, ingestedRef.current)
+      const unfinishedAfterGenerate = collectUnfinishedAuditionJobs(auditionResults, auditionStatuses, ingestedRef.current)
+      dbRestoredAuditJobsRef.current = mergeRestoredAuditJobs(
+        dbRestoredAuditJobsRef.current,
+        mergeRestoredAuditJobs(unfinishedBeforeGenerate, unfinishedAfterGenerate),
+      )
+      setAuditionResults([...keptResults, ...(data?.results || [])])
       setAuditionRunMeta({ requested: data?.requested, successful: data?.successful, failed: data?.failed })
-      setAuditionImages({}); setAuditionItemActions({}); setMoreTakesState({})
+      setAuditionImages((prev) => keepAuditionImages(prev, keptResults))
+      setAuditionItemActions((prev) => keepAuditionItemActions(prev, keptResults))
+      setMoreTakesState({})
       const initialStatuses = {}
       for (const r of (data?.results || [])) {
         if (!r.ok) continue
         for (const v of (r.views || [])) { if (v.ok && v.comfyPromptId) initialStatuses[v.comfyPromptId] = 'pending' }
       }
-      setAuditionStatuses(initialStatuses)
-      if (Object.keys(initialStatuses).length) startAuditPoll()
+      setAuditionStatuses((prev) => mergeAuditionStatuses(prev, keptResults, initialStatuses))
+      if (Object.keys(initialStatuses).length || dbRestoredAuditJobsRef.current.length) startAuditPoll()
       const auditJobsForDB = []
       for (const r of (data?.results || [])) {
         if (!r.ok) continue
