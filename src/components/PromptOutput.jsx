@@ -9,6 +9,11 @@ import {
   ingestComfyOutputs,
   queueBuilderPromptRender,
 } from '../lib/api/comfy.js'
+import {
+  clearPromptStudioRenderJob,
+  readPromptStudioRenderJob,
+  writePromptStudioRenderJob,
+} from '../lib/promptStudioRenderJob.js'
 import { fetchSavedPrompts, createSavedPromptRemote, deleteSavedPromptRemote, renameSavedPromptRemote } from '../api/promptStorage.js'
 import styles from './PromptOutput.module.css'
 
@@ -159,11 +164,14 @@ export default function PromptOutput({
   const [showGallery, setShowGallery] = useState(false)
   const [galleryImages, setGalleryImages] = useState([])
   const [galleryLoading, setGalleryLoading] = useState(false)
-  const [renderState, setRenderState] = useState('idle')
-  const [renderJob, setRenderJob] = useState(null)
+  const [renderJob, setRenderJob] = useState(() => readPromptStudioRenderJob())
+  const [renderState, setRenderState] = useState(() => (readPromptStudioRenderJob() ? 'rendering' : 'idle'))
   const [renderImages, setRenderImages] = useState([])
   const [renderError, setRenderError] = useState('')
-  const [showRenderResults, setShowRenderResults] = useState(false)
+  const [showRenderResults, setShowRenderResults] = useState(() => {
+    const restored = readPromptStudioRenderJob()
+    return Boolean(restored && restored.compareSlot === 'main')
+  })
   const renderPollRef = useRef(null)
   const [diffTargetId, setDiffTargetId] = useState(null)
   const [shareState, setShareState] = useState('idle')
@@ -175,7 +183,7 @@ export default function PromptOutput({
   const [lastCompareRender, setLastCompareRender] = useState(readCompareRendersFromSession)
   const [compareSlotError, setCompareSlotError] = useState({ A: '', B: '' })
   /** 'main' | 'A' | 'B' while a Comfy job is active (set before renderJob ids exist, for per-button spinners). */
-  const [activeRenderSlot, setActiveRenderSlot] = useState(null)
+  const [activeRenderSlot, setActiveRenderSlot] = useState(() => readPromptStudioRenderJob()?.compareSlot ?? null)
   const [health, setHealth] = useState(null)
   const [healthError, setHealthError] = useState('')
   const [localProvider, setLocalProvider] = useState(() => readLocalSetting(LOCAL_PROVIDER_KEY, 'ollama'))
@@ -610,14 +618,16 @@ export default function PromptOutput({
       if (!queued?.promptId || !queued?.promptPackId) {
         throw new Error('Comfy queue did not return a prompt id')
       }
-      setRenderJob({
+      const nextJob = {
         compareSlot,
         positivePrompt,
         promptId: queued.promptId,
         promptPackId: queued.promptPackId,
         characterId: queued.characterId,
         workflowVersion: queued.workflowId || queued.resolvedWorkflowId || null,
-      })
+      }
+      writePromptStudioRenderJob(nextJob)
+      setRenderJob(nextJob)
       setRenderState('rendering')
     } catch (err) {
       setRenderState(compareSlot === 'main' ? 'failed' : 'idle')
@@ -661,6 +671,7 @@ export default function PromptOutput({
             viewType: 'cinematic_scene',
             workflowVersion: renderJob.workflowVersion,
           })
+          clearPromptStudioRenderJob()
           if (!active) return
           const items = (ingested?.items || []).map((image) => ({ id: image.id }))
           const slot = renderJob.compareSlot ?? 'main'
@@ -686,6 +697,7 @@ export default function PromptOutput({
           return
         }
         if (status === 'failed' || item?.ok === false) {
+          clearPromptStudioRenderJob()
           const slot = renderJob.compareSlot ?? 'main'
           const msg = item?.error || 'ComfyUI render failed'
           if (slot === 'main') {
@@ -701,6 +713,7 @@ export default function PromptOutput({
         }
       } catch (err) {
         if (!active) return
+        clearPromptStudioRenderJob()
         const slot = renderJob?.compareSlot ?? 'main'
         const msg = err?.message || 'Render status check failed'
         if (slot === 'main') {
