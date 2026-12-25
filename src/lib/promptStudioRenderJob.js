@@ -1,7 +1,20 @@
 const PROMPT_STUDIO_RENDER_JOB_KEY = 'qpb_prompt_studio_render_job_v1'
+const PROMPT_STUDIO_RENDER_JOB_EVENT = 'qpb-prompt-studio-render-job'
+
+let promptStudioRenderQueue = null
 
 function asNonEmptyString(value) {
   return typeof value === 'string' && value.trim() ? value.trim() : ''
+}
+
+function notifyPromptStudioRenderJob() {
+  try {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event(PROMPT_STUDIO_RENDER_JOB_EVENT))
+    }
+  } catch {
+    /* window may be unavailable */
+  }
 }
 
 export function parsePromptStudioRenderJob(raw) {
@@ -35,16 +48,42 @@ export function writePromptStudioRenderJob(job) {
   try {
     if (!parsed) {
       localStorage.removeItem(PROMPT_STUDIO_RENDER_JOB_KEY)
+      notifyPromptStudioRenderJob()
       return
     }
     localStorage.setItem(PROMPT_STUDIO_RENDER_JOB_KEY, JSON.stringify(parsed))
   } catch {
     /* quota or private mode */
   }
+  notifyPromptStudioRenderJob()
 }
 
 export function clearPromptStudioRenderJob() {
   writePromptStudioRenderJob(null)
 }
 
-export { PROMPT_STUDIO_RENDER_JOB_KEY }
+export function readPromptStudioRenderQueue() {
+  return promptStudioRenderQueue
+}
+
+export function beginPromptStudioRenderQueue(compareSlot = 'main') {
+  promptStudioRenderQueue = {
+    compareSlot: compareSlot === 'A' || compareSlot === 'B' ? compareSlot : 'main',
+  }
+  notifyPromptStudioRenderJob()
+}
+
+export function finishPromptStudioRenderQueue() {
+  promptStudioRenderQueue = null
+  notifyPromptStudioRenderJob()
+}
+
+export function subscribePromptStudioRenderJob(listener) {
+  if (typeof window === 'undefined' || typeof listener !== 'function') {
+    return () => {}
+  }
+  window.addEventListener(PROMPT_STUDIO_RENDER_JOB_EVENT, listener)
+  return () => window.removeEventListener(PROMPT_STUDIO_RENDER_JOB_EVENT, listener)
+}
+
+export { PROMPT_STUDIO_RENDER_JOB_KEY, PROMPT_STUDIO_RENDER_JOB_EVENT }

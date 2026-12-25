@@ -4,14 +4,18 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   PROMPT_STUDIO_RENDER_JOB_KEY,
+  beginPromptStudioRenderQueue,
   clearPromptStudioRenderJob,
+  finishPromptStudioRenderQueue,
   parsePromptStudioRenderJob,
   readPromptStudioRenderJob,
+  readPromptStudioRenderQueue,
   writePromptStudioRenderJob,
 } from './promptStudioRenderJob.js'
 
 afterEach(() => {
   localStorage.removeItem(PROMPT_STUDIO_RENDER_JOB_KEY)
+  finishPromptStudioRenderQueue()
 })
 
 describe('promptStudioRenderJob', () => {
@@ -50,5 +54,12 @@ describe('promptStudioRenderJob', () => {
     clearPromptStudioRenderJob()
     expect(readPromptStudioRenderJob()).toBeNull()
     expect(localStorage.getItem(PROMPT_STUDIO_RENDER_JOB_KEY)).toBeNull()
+  })
+
+  it('tracks an in-flight queue so a remount can stay busy until the job is stored', () => {
+    beginPromptStudioRenderQueue('A')
+    expect(readPromptStudioRenderQueue()).toEqual({ compareSlot: 'A' })
+    finishPromptStudioRenderQueue()
+    expect(readPromptStudioRenderQueue()).toBeNull()
   })
 })

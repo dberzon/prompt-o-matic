@@ -10,8 +10,12 @@ import {
   queueBuilderPromptRender,
 } from '../lib/api/comfy.js'
 import {
+  beginPromptStudioRenderQueue,
   clearPromptStudioRenderJob,
+  finishPromptStudioRenderQueue,
   readPromptStudioRenderJob,
+  readPromptStudioRenderQueue,
+  subscribePromptStudioRenderJob,
   writePromptStudioRenderJob,
 } from '../lib/promptStudioRenderJob.js'
 import { fetchSavedPrompts, createSavedPromptRemote, deleteSavedPromptRemote, renameSavedPromptRemote } from '../api/promptStorage.js'
@@ -165,7 +169,11 @@ export default function PromptOutput({
   const [galleryImages, setGalleryImages] = useState([])
   const [galleryLoading, setGalleryLoading] = useState(false)
   const [renderJob, setRenderJob] = useState(() => readPromptStudioRenderJob())
-  const [renderState, setRenderState] = useState(() => (readPromptStudioRenderJob() ? 'rendering' : 'idle'))
+  const [renderState, setRenderState] = useState(() => {
+    if (readPromptStudioRenderJob()) return 'rendering'
+    if (readPromptStudioRenderQueue()) return 'queuing'
+    return 'idle'
+  })
   const [renderImages, setRenderImages] = useState([])
   const [renderError, setRenderError] = useState('')
   const [showRenderResults, setShowRenderResults] = useState(() => {
@@ -183,7 +191,9 @@ export default function PromptOutput({
   const [lastCompareRender, setLastCompareRender] = useState(readCompareRendersFromSession)
   const [compareSlotError, setCompareSlotError] = useState({ A: '', B: '' })
   /** 'main' | 'A' | 'B' while a Comfy job is active (set before renderJob ids exist, for per-button spinners). */
-  const [activeRenderSlot, setActiveRenderSlot] = useState(() => readPromptStudioRenderJob()?.compareSlot ?? null)
+  const [activeRenderSlot, setActiveRenderSlot] = useState(() => (
+    readPromptStudioRenderJob()?.compareSlot ?? readPromptStudioRenderQueue()?.compareSlot ?? null
+  ))
   const [health, setHealth] = useState(null)
   const [healthError, setHealthError] = useState('')
   const [localProvider, setLocalProvider] = useState(() => readLocalSetting(LOCAL_PROVIDER_KEY, 'ollama'))
@@ -593,7 +603,7 @@ export default function PromptOutput({
   }, [showGallery, loadGallery])
 
   const comfyReady = comfyStatus?.available === true
-  const isRenderBusy = renderState === 'queuing' || renderState === 'rendering'
+  const isRenderBusy = renderState === 'queuing' || renderState === 'rendering' || Boolean(readPromptStudioRenderQueue())
   const mainRenderActive = activeRenderSlot === 'main' && (renderState === 'queuing' || renderState === 'rendering')
   const compareSlotBusy = (slot) => activeRenderSlot === slot && (renderState === 'queuing' || renderState === 'rendering')
 
@@ -609,6 +619,7 @@ export default function PromptOutput({
       setCompareSlotError((prev) => ({ ...prev, [compareSlot]: '' }))
     }
     setRenderState('queuing')
+    beginPromptStudioRenderQueue(compareSlot)
     try {
       const queued = await queueBuilderPromptRender({
         positivePrompt,
@@ -638,12 +649,39 @@ export default function PromptOutput({
       } else {
         setCompareSlotError((prev) => ({ ...prev, [compareSlot]: message }))
       }
+    } finally {
+      finishPromptStudioRenderQueue()
     }
   }, [comfyReady, isRenderBusy])
 
   const handleRenderInComfy = useCallback(async () => {
     await queueRenderWithPrompt(displayText, 'main')
   }, [queueRenderWithPrompt, displayText])
+
+  useEffect(() => {
+    const syncPersistedRender = () => {
+      const job = readPromptStudioRenderJob()
+      if (job) {
+        setRenderJob((prev) => (prev?.promptId === job.promptId ? prev : job))
+        setRenderState('rendering')
+        setActiveRenderSlot(job.compareSlot ?? 'main')
+        if ((job.compareSlot ?? 'main') === 'main') {
+          setShowRenderResults(true)
+        }
+        return
+      }
+      const queued = readPromptStudioRenderQueue()
+      if (queued) {
+        setRenderState((prev) => (prev === 'rendering' ? prev : 'queuing'))
+        setActiveRenderSlot((prev) => prev ?? queued.compareSlot ?? 'main')
+        return
+      }
+      setRenderState((prev) => (prev === 'queuing' ? 'idle' : prev))
+    }
+    const unsubscribe = subscribePromptStudioRenderJob(syncPersistedRender)
+    syncPersistedRender()
+    return unsubscribe
+  }, [])
 
   const renderSnapshot = useCallback(async (slot) => {
     const snapshot = slot === 'A' ? snapshotA : snapshotB
