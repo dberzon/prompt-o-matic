@@ -2,13 +2,14 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import PromptOutput from './PromptOutput.jsx'
 import * as comfyApi from '../lib/api/comfy.js'
 import * as generatedImagesApi from '../lib/api/generatedImages.js'
 import * as promptStorage from '../api/promptStorage.js'
 import {
   PROMPT_STUDIO_RENDER_JOB_KEY,
+  finishPromptStudioRenderQueue,
   writePromptStudioRenderJob,
 } from '../lib/promptStudioRenderJob.js'
 
@@ -16,6 +17,7 @@ afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   localStorage.removeItem(PROMPT_STUDIO_RENDER_JOB_KEY)
+  finishPromptStudioRenderQueue()
 })
 
 function stubPromptOutputNetwork() {
@@ -96,5 +98,64 @@ describe('PromptOutput render restore', () => {
       expect(screen.getByRole('button', { name: 'Render in ComfyUI' })).toBeTruthy()
     })
     expect(status).not.toHaveBeenCalled()
+  })
+
+  it('adopts a render queued before remount and still ingests the result', async () => {
+    stubPromptOutputNetwork()
+    let resolveQueue
+    const queue = vi.spyOn(comfyApi, 'queueBuilderPromptRender').mockImplementation(
+      () => new Promise((resolve) => {
+        resolveQueue = resolve
+      }),
+    )
+    const status = vi.spyOn(comfyApi, 'getComfyJobsStatus').mockResolvedValue({
+      items: [{ promptId: 'prompt_late', ok: true, status: 'success' }],
+    })
+    const ingest = vi.spyOn(comfyApi, 'ingestComfyOutputs').mockResolvedValue({
+      items: [{ id: 'img_late' }],
+    })
+
+    const first = render(
+      <PromptOutput
+        prompt={['a rain-soaked alley']}
+        scene="alley"
+        comfyStatus={{ available: true, baseUrl: 'http://localhost:8188' }}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Render in ComfyUI' }))
+    await waitFor(() => {
+      expect(queue).toHaveBeenCalled()
+    })
+
+    first.unmount()
+    render(
+      <PromptOutput
+        prompt={['a rain-soaked alley']}
+        scene="alley"
+        comfyStatus={{ available: true, baseUrl: 'http://localhost:8188' }}
+      />,
+    )
+
+    expect(screen.getByText('Queuing…')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Queuing…' }).disabled).toBe(true)
+
+    resolveQueue({
+      promptId: 'prompt_late',
+      promptPackId: 'pack_late',
+      characterId: 'char_preview',
+      workflowId: 'wf_1',
+    })
+
+    await waitFor(() => {
+      expect(status).toHaveBeenCalled()
+      expect(ingest).toHaveBeenCalledWith({
+        promptId: 'prompt_late',
+        promptPackId: 'pack_late',
+        characterId: 'char_preview',
+        viewType: 'cinematic_scene',
+        workflowVersion: 'wf_1',
+      })
+    })
   })
 })
