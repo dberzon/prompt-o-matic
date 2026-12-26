@@ -97,4 +97,45 @@ describe('PromptOutput render restore', () => {
     })
     expect(status).not.toHaveBeenCalled()
   })
+
+  it('restores a Prompt Studio job persisted before the queue response and ingests it', async () => {
+    stubPromptOutputNetwork()
+    vi.spyOn(comfyApi, 'listActiveComfyJobs').mockResolvedValue({
+      jobs: [{
+        jobType: 'promptStudio',
+        promptId: 'prompt_reload',
+        promptPackId: 'pack_reload',
+        characterId: 'char_preview',
+        viewType: 'cinematic_scene',
+        workflowVersion: 'wf_1',
+        createdAt: '2026-12-26T00:00:00.000Z',
+      }],
+    })
+    vi.spyOn(comfyApi, 'markComfyJobsDone').mockResolvedValue({ ok: true })
+    const status = vi.spyOn(comfyApi, 'getComfyJobsStatus').mockResolvedValue({
+      items: [{ promptId: 'prompt_reload', ok: true, status: 'success' }],
+    })
+    const ingest = vi.spyOn(comfyApi, 'ingestComfyOutputs').mockResolvedValue({
+      items: [{ id: 'img_reload' }],
+    })
+
+    render(
+      <PromptOutput
+        prompt={['a rain-soaked alley']}
+        scene="alley"
+        comfyStatus={{ available: true, baseUrl: 'http://localhost:8188' }}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(status).toHaveBeenCalled()
+      expect(ingest).toHaveBeenCalledWith({
+        promptId: 'prompt_reload',
+        promptPackId: 'pack_reload',
+        characterId: 'char_preview',
+        viewType: 'cinematic_scene',
+        workflowVersion: 'wf_1',
+      })
+    })
+  })
 })

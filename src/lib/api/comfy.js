@@ -40,6 +40,7 @@ export function queueBuilderPromptRender({
   workflowId,
   seed,
   dryRun,
+  compareSlot,
 }) {
   return apiPost('/api/comfy-queue-builder-prompt', {
     positivePrompt,
@@ -48,6 +49,7 @@ export function queueBuilderPromptRender({
     workflowId,
     seed,
     dryRun,
+    compareSlot,
   })
 }
 

@@ -1519,6 +1519,7 @@ function apiDevPlugin(env) {
             seed: body?.seed,
             dryRun: body?.dryRun === true,
             allowWorkflowFallback: body?.allowWorkflowFallback !== false,
+            compareSlot: body?.compareSlot,
           })
           sendJsonMiddleware(res, 200, { ok: true, ...result })
         } catch (err) {

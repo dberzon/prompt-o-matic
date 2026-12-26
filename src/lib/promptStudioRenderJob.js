@@ -47,4 +47,28 @@ export function clearPromptStudioRenderJob() {
   writePromptStudioRenderJob(null)
 }
 
+export function promptStudioJobFromComfyJob(job) {
+  if (!job || typeof job !== 'object') return null
+  const viewType = asNonEmptyString(job.viewType || job.view)
+  const compareSlot = viewType === 'compare_A' ? 'A' : viewType === 'compare_B' ? 'B' : 'main'
+  return parsePromptStudioRenderJob({
+    compareSlot,
+    positivePrompt: typeof job.positivePrompt === 'string' ? job.positivePrompt : '',
+    promptId: job.promptId,
+    promptPackId: job.promptPackId,
+    characterId: job.characterId,
+    workflowVersion: job.workflowVersion,
+  })
+}
+
+export function pickLatestPromptStudioComfyJob(jobs) {
+  const matches = (Array.isArray(jobs) ? jobs : [])
+    .filter((job) => job?.jobType === 'promptStudio')
+    .map((job) => ({ job, parsed: promptStudioJobFromComfyJob(job) }))
+    .filter((entry) => entry.parsed)
+  if (!matches.length) return null
+  matches.sort((a, b) => String(a.job.createdAt || '').localeCompare(String(b.job.createdAt || '')))
+  return matches[matches.length - 1].parsed
+}
+
 export { PROMPT_STUDIO_RENDER_JOB_KEY }
