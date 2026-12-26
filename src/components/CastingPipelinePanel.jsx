@@ -456,12 +456,14 @@ export default function CastingPipelinePanel({ jumpToCharacterId, onJumpConsumed
           listActiveComfyJobs('audition'),
           listActiveComfyJobs('portfolio'),
         ])
-        if (auditRes?.jobs?.length) {
-          dbRestoredAuditJobsRef.current = auditRes.jobs
+        const auditJobs = (auditRes?.jobs || []).filter((job) => !job?.jobType || job.jobType === 'audition' || job.jobType === 'moreTakes')
+        const portfolioJobsRestored = (portfolioRes?.jobs || []).filter((job) => !job?.jobType || job.jobType === 'portfolio')
+        if (auditJobs.length) {
+          dbRestoredAuditJobsRef.current = auditJobs
           startAuditPoll()
         }
-        if (portfolioRes?.jobs?.length) {
-          setPortfolioJobs(portfolioRes.jobs)
+        if (portfolioJobsRestored.length) {
+          setPortfolioJobs(portfolioJobsRestored)
           startPortfolioPoll()
         }
       } catch { /* non-critical — polling restoration unavailable */ }

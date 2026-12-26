@@ -24,6 +24,7 @@ export default async function handler(req, res) {
       seed: body.seed,
       dryRun: body.dryRun === true,
       allowWorkflowFallback: body.allowWorkflowFallback !== false,
+      compareSlot: body.compareSlot,
     })
     return sendJsonNode(res, 200, { ok: true, ...result })
   } catch (error) {

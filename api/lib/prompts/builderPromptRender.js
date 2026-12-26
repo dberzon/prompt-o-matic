@@ -1,5 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { createCharacter, createPromptPack } from '../db/repositories.js'
+import { createCharacter, createPromptPack, upsertComfyJob } from '../db/repositories.js'
+
+export const PROMPT_STUDIO_JOB_TYPE = 'promptStudio'
+
+export function promptStudioViewType(compareSlot) {
+  if (compareSlot === 'A') return 'compare_A'
+  if (compareSlot === 'B') return 'compare_B'
+  return 'cinematic_scene'
+}
 
 const DEFAULT_ASPECT_RATIO = '2:3'
 const SUPPORTED_ASPECT_RATIOS = new Set(['2:3', '3:4', '16:9', '1:1'])
@@ -82,6 +90,7 @@ export async function queuePromptBuilderRender({
   seed,
   dryRun = false,
   allowWorkflowFallback = true,
+  compareSlot = 'main',
 }) {
   const trimmedPrompt = String(positivePrompt || '').trim()
   if (!trimmedPrompt) {
@@ -111,10 +120,23 @@ export async function queuePromptBuilderRender({
     entityId: characterId,
   })
 
+  const viewType = promptStudioViewType(compareSlot)
+  if (!dryRun && queued?.promptId) {
+    upsertComfyJob(db, {
+      promptId: queued.promptId,
+      characterId: character.id,
+      viewType,
+      jobType: PROMPT_STUDIO_JOB_TYPE,
+      promptPackId: promptPack.id,
+      workflowVersion: queued.workflowId || queued.resolvedWorkflowId || workflowId || null,
+      status: 'queued',
+    })
+  }
+
   return {
     characterId: character.id,
     promptPackId: promptPack.id,
-    viewType: 'cinematic_scene',
+    viewType,
     ...queued,
   }
 }

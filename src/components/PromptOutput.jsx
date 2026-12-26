@@ -7,10 +7,13 @@ import { listGeneratedImages } from '../lib/api/generatedImages.js'
 import {
   getComfyJobsStatus,
   ingestComfyOutputs,
+  listActiveComfyJobs,
+  markComfyJobsDone,
   queueBuilderPromptRender,
 } from '../lib/api/comfy.js'
 import {
   clearPromptStudioRenderJob,
+  pickLatestPromptStudioComfyJob,
   readPromptStudioRenderJob,
   writePromptStudioRenderJob,
 } from '../lib/promptStudioRenderJob.js'
@@ -614,6 +617,7 @@ export default function PromptOutput({
         positivePrompt,
         negativePrompt: NEGATIVE_PROMPT,
         aspectRatio: '2:3',
+        compareSlot,
       })
       if (!queued?.promptId || !queued?.promptPackId) {
         throw new Error('Comfy queue did not return a prompt id')
@@ -645,6 +649,39 @@ export default function PromptOutput({
     await queueRenderWithPrompt(displayText, 'main')
   }, [queueRenderWithPrompt, displayText])
 
+  const adoptPromptStudioJob = useCallback((job) => {
+    if (!job) return
+    writePromptStudioRenderJob(job)
+    setRenderJob(job)
+    setRenderState('rendering')
+    setActiveRenderSlot(job.compareSlot ?? 'main')
+    if ((job.compareSlot ?? 'main') === 'main') {
+      setShowRenderResults(true)
+    }
+  }, [])
+
+  const restorePromptStudioJobFromDb = useCallback(async () => {
+    if (readPromptStudioRenderJob()) return null
+    try {
+      const listed = await listActiveComfyJobs('promptStudio')
+      const restored = pickLatestPromptStudioComfyJob(listed?.jobs)
+      if (!restored) return null
+      adoptPromptStudioJob(restored)
+      return restored
+    } catch {
+      return null
+    }
+  }, [adoptPromptStudioJob])
+
+  useEffect(() => {
+    if (readPromptStudioRenderJob()) return undefined
+    let active = true
+    restorePromptStudioJobFromDb().then((restored) => {
+      if (!active || !restored) return
+    })
+    return () => { active = false }
+  }, [restorePromptStudioJobFromDb])
+
   const renderSnapshot = useCallback(async (slot) => {
     const snapshot = slot === 'A' ? snapshotA : snapshotB
     await queueRenderWithPrompt(snapshot?.text || '', slot)
@@ -672,6 +709,7 @@ export default function PromptOutput({
             workflowVersion: renderJob.workflowVersion,
           })
           clearPromptStudioRenderJob()
+          markComfyJobsDone([renderJob.promptId], 'success').catch(() => {})
           if (!active) return
           const items = (ingested?.items || []).map((image) => ({ id: image.id }))
           const slot = renderJob.compareSlot ?? 'main'
@@ -694,10 +732,12 @@ export default function PromptOutput({
             setActiveRenderSlot(null)
           }
           if (items.length) loadGallery()
+          restorePromptStudioJobFromDb()
           return
         }
         if (status === 'failed' || item?.ok === false) {
           clearPromptStudioRenderJob()
+          markComfyJobsDone([renderJob.promptId], 'failed').catch(() => {})
           const slot = renderJob.compareSlot ?? 'main'
           const msg = item?.error || 'ComfyUI render failed'
           if (slot === 'main') {
@@ -710,6 +750,7 @@ export default function PromptOutput({
             setRenderJob(null)
             setActiveRenderSlot(null)
           }
+          restorePromptStudioJobFromDb()
         }
       } catch (err) {
         if (!active) return
@@ -737,7 +778,7 @@ export default function PromptOutput({
         renderPollRef.current = null
       }
     }
-  }, [loadGallery, renderJob, renderState])
+  }, [loadGallery, renderJob, renderState, restorePromptStudioJobFromDb])
 
   const handleValidateLmStudio = useCallback(async () => {
     if (!lmStudioBaseUrl) {
