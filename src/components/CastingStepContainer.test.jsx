@@ -18,11 +18,20 @@ function CastingStepHarness(props) {
 }
 
 vi.mock('./CastingPipelinePanel.jsx', () => ({
-  default: () => (
-    <select data-testid="mock-pipeline-select" defaultValue="">
-      <option value="">Select character…</option>
-      <option value="char_pipeline">Pipeline character</option>
-    </select>
+  default: ({ onActiveCharacterChange }) => (
+    <>
+      <select data-testid="mock-pipeline-select" defaultValue="">
+        <option value="">Select character…</option>
+        <option value="char_pipeline">Pipeline character</option>
+      </select>
+      <button
+        type="button"
+        data-testid="mock-pipeline-save"
+        onClick={() => onActiveCharacterChange?.('char_saved')}
+      >
+        Save Active Character
+      </button>
+    </>
   ),
 }))
 
@@ -114,6 +123,14 @@ describe('CastingStepContainer', () => {
       target: { value: 'char_pipeline' },
     })
     expect(setActiveCharId).toHaveBeenCalledWith('char_pipeline')
+    expect(setActiveBankSlug).toHaveBeenCalledWith(null)
+
+    setActiveCharId.mockClear()
+    setActiveEntityId.mockClear()
+    setActiveBankSlug.mockClear()
+    fireEvent.click(screen.getByTestId('mock-pipeline-save'))
+    expect(setActiveCharId).toHaveBeenCalledWith('char_saved')
+    expect(setActiveEntityId).toHaveBeenCalledWith(null)
     expect(setActiveBankSlug).toHaveBeenCalledWith(null)
 
     fireEvent.click(screen.getByRole('tab', { name: /Character Builder/i }))

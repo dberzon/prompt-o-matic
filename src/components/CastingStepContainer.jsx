@@ -113,6 +113,10 @@ export default function CastingStepContainer({
               onJumpConsumed={() => {}}
               comfyStatus={comfyStatus}
               comfyError={comfyError}
+              onActiveCharacterChange={(charId) => applyCharacterSelection({
+                charId,
+                source: 'casting-pipeline',
+              })}
             />
           </div>
         )}
